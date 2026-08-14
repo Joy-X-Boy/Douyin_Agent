@@ -1,0 +1,14 @@
+fastapi
+uvicorn[standard]
+langgraph>=0.2.0
+langgraph-checkpoint-sqlite
+langchain-core
+openai
+dashscope
+httpx
+moviepy
+pydantic
+pydantic-settings
+apscheduler
+numpy
+python-dotenv

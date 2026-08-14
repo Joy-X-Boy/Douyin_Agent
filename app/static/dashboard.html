@@ -1,0 +1,161 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>抖音自动发布 Agent</title>
+<style>
+  :root {
+    --bg: #f5f7fa; --card: #ffffff; --line: #e3e8ef; --text: #1f2733;
+    --muted: #6b7785; --primary: #fe2c55; --primary-d: #d92148; --ok: #2e9e5b; --warn: #e08a00;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: -apple-system, "Microsoft YaHei", sans-serif; background: var(--bg); color: var(--text); }
+  header { background: linear-gradient(90deg, var(--primary), #ff5e7e); color: #fff; padding: 18px 28px; }
+  header h1 { margin: 0; font-size: 20px; }
+  header small { opacity: .9; }
+  .wrap { display: grid; grid-template-columns: 380px 1fr; gap: 20px; padding: 20px 28px; max-width: 1280px; margin: 0 auto; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 18px; }
+  h2 { font-size: 15px; margin: 0 0 12px; color: var(--muted); text-transform: uppercase; letter-spacing: .5px; }
+  label { font-size: 13px; color: var(--muted); display: block; margin: 12px 0 6px; }
+  textarea, input, select { width: 100%; padding: 10px 12px; border: 1px solid var(--line); border-radius: 8px; font-size: 14px; font-family: inherit; }
+  textarea { min-height: 90px; resize: vertical; }
+  .styles { display: flex; flex-wrap: wrap; gap: 8px; }
+  .style-btn { border: 1px solid var(--line); background: #fff; border-radius: 20px; padding: 7px 14px; cursor: pointer; font-size: 13px; }
+  .style-btn.active { background: var(--primary); color: #fff; border-color: var(--primary); }
+  .modes { display: flex; gap: 10px; }
+  .mode { flex: 1; border: 1px solid var(--line); border-radius: 8px; padding: 10px; cursor: pointer; text-align: center; font-size: 13px; }
+  .mode.active { border-color: var(--primary); background: #fff0f3; color: var(--primary-d); font-weight: 600; }
+  .btn { background: var(--primary); color: #fff; border: none; border-radius: 8px; padding: 11px 16px; font-size: 14px; cursor: pointer; width: 100%; margin-top: 16px; }
+  .btn:hover { background: var(--primary-d); }
+  .btn.ghost { background: #eef1f5; color: var(--text); }
+  .status-pill { font-size: 12px; padding: 3px 9px; border-radius: 12px; background: #eef1f5; color: var(--muted); }
+  .status-pill.awaiting_approval { background: #fff4e0; color: var(--warn); }
+  .status-pill.published { background: #e6f6ec; color: var(--ok); }
+  .status-pill.exported_local, .status-pill.generated { background: #e7f0ff; color: #2b6cb0; }
+  .status-pill.failed { background: #fdeaea; color: #c0392b; }
+  .task { border: 1px solid var(--line); border-radius: 10px; padding: 12px; margin-bottom: 12px; }
+  .task .top { display: flex; justify-content: space-between; align-items: center; }
+  .task .desc { font-size: 13px; color: var(--text); margin: 6px 0; }
+  video { width: 100%; max-height: 280px; border-radius: 8px; background: #000; margin-top: 8px; }
+  .row { display: flex; gap: 8px; margin-top: 8px; }
+  .row .btn { margin-top: 0; }
+  .schedule { font-size: 13px; padding: 8px 0; border-bottom: 1px dashed var(--line); display: flex; justify-content: space-between; }
+  .hint { font-size: 12px; color: var(--muted); margin-top: 6px; }
+  a.link { color: var(--primary); font-size: 13px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>🎬 抖音自动发布 Agent</h1>
+  <small>文本描述 → AI 文生视频 → 预览确认 → 抖音发布（开放平台 + 本地兜底）</small>
+</header>
+
+<div class="wrap">
+  <!-- 左：创建 -->
+  <div class="card">
+    <h2>1 · 选择风格</h2>
+    <div class="styles" id="styles"></div>
+
+    <h2 style="margin-top:18px">2 · 输入描述</h2>
+    <textarea id="desc" placeholder="例如：用 30 秒讲清楚什么是量子纠缠"></textarea>
+
+    <h2 style="margin-top:18px">3 · 发布模式（HITL）</h2>
+    <div class="modes">
+      <div class="mode active" data-mode="preview" id="m-preview">预览后发布</div>
+      <div class="mode" data-mode="auto" id="m-auto">直接发布</div>
+    </div>
+    <div class="hint">预览模式：生成后需你确认才发布；直接发布：生成完毕自动发布。</div>
+
+    <h2 style="margin-top:18px">4 · 定时（可选）</h2>
+    <input id="cron" placeholder="留空=立即生成；如 0 9 * * * 表示每天 9 点" />
+    <div class="hint">标准 cron 表达式，留空则立即执行一次。</div>
+
+    <button class="btn" id="gen">▶ 生成并发布</button>
+
+    <h2 style="margin-top:22px">抖音授权</h2>
+    <button class="btn ghost" id="auth">🔑 获取发布授权</button>
+    <div class="hint" id="auth-hint">授权后才能在开放平台自动发布；否则视频导出到本地。</div>
+  </div>
+
+  <!-- 右：任务 / 定时 -->
+  <div>
+    <div class="card" style="margin-bottom:20px">
+      <h2>任务队列</h2>
+      <div id="tasks"><div class="hint">暂无任务</div></div>
+    </div>
+    <div class="card">
+      <h2>定时任务</h2>
+      <div id="schedules"><div class="hint">暂无定时任务</div></div>
+    </div>
+  </div>
+</div>
+
+<script>
+let selStyle = "knowledge";
+let selMode = "preview";
+
+fetch("/api/styles").then(r=>r.json()).then(list=>{
+  const box = document.getElementById("styles");
+  list.forEach(s=>{
+    const b = document.createElement("div");
+    b.className = "style-btn" + (s.key===selStyle?" active":"");
+    b.textContent = s.label;
+    b.onclick = ()=>{ selStyle=s.key; document.querySelectorAll(".style-btn").forEach(x=>x.classList.remove("active")); b.classList.add("active"); };
+    box.appendChild(b);
+  });
+});
+
+document.querySelectorAll(".mode").forEach(m=>{
+  m.onclick = ()=>{ selMode=m.dataset.mode; document.querySelectorAll(".mode").forEach(x=>x.classList.remove("active")); m.classList.add("active"); };
+});
+
+async function refresh(){
+  const tasks = await (await fetch("/api/tasks")).json();
+  const box = document.getElementById("tasks");
+  if(!tasks.length){ box.innerHTML='<div class="hint">暂无任务</div>'; }
+  else {
+    box.innerHTML = tasks.map(t=>{
+      const showVid = (t.status==="generated"||t.status==="awaiting_approval"||t.status==="published"||t.status==="exported_local") && t.final_video;
+      const actions = t.status==="awaiting_approval"
+        ? `<div class="row"><button class="btn" onclick="approve('${t.id}')">✅ 确认发布</button><button class="btn ghost" onclick="reject('${t.id}')">❌ 拒绝</button></div>` : "";
+      const vid = showVid ? `<video src="/api/tasks/${t.id}/video" controls></video>` : "";
+      const err = t.error ? `<div class="hint">${t.error}</div>` : "";
+      return `<div class="task"><div class="top"><b>${t.title||"(无标题)"}</b><span class="status-pill ${t.status}">${t.status}</span></div>
+        <div class="desc">${t.description}</div>${vid}${err}${actions}</div>`;
+    }).join("");
+  }
+  const sch = await (await fetch("/api/schedules")).json();
+  const sbox = document.getElementById("schedules");
+  sbox.innerHTML = sch.length ? sch.map(s=>`<div class="schedule"><span>${s.description} · <code>${s.cron}</code></span>
+    <span><span class="hint">${s.next_run||""}</span> <a class="link" onclick="delSch('${s.id}')">删除</a></span></div>`).join("") : '<div class="hint">暂无定时任务</div>';
+}
+
+document.getElementById("gen").onclick = async ()=>{
+  const description = document.getElementById("desc").value.trim();
+  if(!description){ alert("请先输入描述"); return; }
+  const cron = document.getElementById("cron").value.trim();
+  const res = await fetch("/api/generate", {method:"POST", headers:{"Content-Type":"application/json"},
+    body: JSON.stringify({description, style: selStyle, publish_mode: selMode, schedule: cron||null})});
+  const data = await res.json();
+  alert(data.type==="schedule" ? "已创建定时任务："+data.next_run : "已创建任务："+data.task_id);
+  refresh();
+};
+
+function approve(id){ fetch("/api/tasks/"+id+"/approve",{method:"POST"}).then(()=>refresh()); }
+function reject(id){ fetch("/api/tasks/"+id+"/reject",{method:"POST"}).then(()=>refresh()); }
+function delSch(id){ fetch("/api/schedules/"+id,{method:"DELETE"}).then(()=>refresh()); }
+
+document.getElementById("auth").onclick = async ()=>{
+  const r = await (await fetch("/api/douyin/auth_url")).json();
+  if(r.error){ alert(r.error); return; }
+  window.open(r.auth_url, "_blank");
+  const code = prompt("授权后，把回调地址里的 code 参数粘贴到这里：");
+  if(code){ const c = await fetch("/api/douyin/callback",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({code})}); alert((await c.json()).ok?"授权成功":"授权失败"); }
+};
+
+refresh();
+setInterval(refresh, 5000);
+</script>
+</body>
+</html>
